@@ -77,8 +77,14 @@ compile_test_library(
 ###############################################################################
 # Resources
 ###############################################################################
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${PROJECT_SOURCE_DIR}/../resources/configurations/ddsrouter_config_schema.json")
+# NOTE: the path must be normalized (no "..") so that it matches the one registered by
+# configure_file. The Ninja generator emits every CMake input in a single build statement and
+# canonicalizes the paths, so two spellings of the same file would collide with
+# "multiple rules generate <file>".
+get_filename_component(_CONFIG_SCHEMA_FILE
+    "${PROJECT_SOURCE_DIR}/../resources/configurations/ddsrouter_config_schema.json" ABSOLUTE)
+
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_CONFIG_SCHEMA_FILE}")
 
 file(READ "${PROJECT_SOURCE_DIR}/../resources/configurations/ddsrouter_config_schema.json"
     DDSROUTER_CONFIG_SCHEMA_CONTENT)
