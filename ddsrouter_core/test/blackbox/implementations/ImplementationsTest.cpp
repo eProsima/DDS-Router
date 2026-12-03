@@ -14,6 +14,10 @@
 
 #include <algorithm>
 #include <iostream>
+#include <set>
+#include <string>
+
+#include <fastdds/statistics/topic_names.hpp>
 
 #include <cpp_utils/testing/gtest_aux.hpp>
 #include <gtest/gtest.h>
@@ -23,6 +27,10 @@
 #include <cpp_utils/Log.hpp>
 #include <cpp_utils/utils.hpp>
 #include <cpp_utils/testing/LogChecker.hpp>
+
+#include <ddspipe_core/types/dds/TopicQoS.hpp>
+#include <ddspipe_core/types/topic/dds/DdsTopic.hpp>
+#include <ddspipe_core/types/topic/filter/WildcardDdsFilterTopic.hpp>
 
 #include <ddsrouter_core/core/DdsRouter.hpp>
 #include <ddsrouter_core/configuration/DdsRouterConfiguration.hpp>
@@ -202,6 +210,120 @@ TEST(ImplementationsTest, duplicated_ids_negative)
 
     // Create DdsRouter entity
     ASSERT_THROW(DdsRouter router(configuration), eprosima::utils::ConfigurationException);
+}
+
+namespace {
+
+/**
+ * DdsRouter that exposes the configuration it uses, to check the defaults that it adds.
+ */
+class InspectableDdsRouter : public DdsRouter
+{
+public:
+
+    using DdsRouter::DdsRouter;
+
+    const DdsRouterConfiguration& configuration() const
+    {
+        return configuration_;
+    }
+
+};
+
+DdsRouterConfiguration echo_pair_configuration()
+{
+    DdsRouterConfiguration configuration;
+    configuration.participants_configurations.insert(
+        {ParticipantKind::echo, random_participant_configuration(ParticipantKind::echo, 0)});
+    configuration.participants_configurations.insert(
+        {ParticipantKind::echo, random_participant_configuration(ParticipantKind::echo, 1)});
+    return configuration;
+}
+
+ddspipe::core::types::DdsTopic dds_topic(
+        const std::string& name)
+{
+    ddspipe::core::types::DdsTopic topic;
+    topic.m_topic_name = name;
+    topic.type_name = "SomeType";
+    return topic;
+}
+
+} // namespace
+
+/**
+ * Test that the DdsRouter forwards the unregister messages of the Fast DDS Monitor Service status topic by default,
+ * with a manual topic added after the configured ones.
+ *
+ * CASES:
+ * - No manual topics configured: the default one only applies to the Monitor Service status topic
+ * - Manual topic configured for the Monitor Service status topic: it goes first, so it takes precedence,
+ *   and the configuration passed to the DdsRouter is not modified
+ * - Specs Topic QoS configured: the default manual topic only sets forward-unregisters
+ */
+TEST(ImplementationsTest, default_monitor_service_topic_forward_unregisters)
+{
+    INSTANTIATE_LOG_TESTER(eprosima::utils::Log::Kind::Error, 0, 0);
+
+    const auto monitor_service_topic = dds_topic(fastdds::statistics::MONITOR_SERVICE_TOPIC);
+
+    // No manual topics configured
+    {
+        InspectableDdsRouter router(echo_pair_configuration());
+        const auto& ddspipe_configuration = router.configuration().ddspipe_configuration;
+
+        const auto manual_topics = ddspipe_configuration.get_manual_topics(monitor_service_topic);
+        ASSERT_EQ(manual_topics.size(), 1u);
+        ASSERT_TRUE(manual_topics[0].first->topic_qos.get_reference().forward_unregisters.is_set());
+        ASSERT_TRUE(manual_topics[0].first->topic_qos.get_reference().forward_unregisters);
+        ASSERT_TRUE(manual_topics[0].second.empty());
+
+        ASSERT_TRUE(ddspipe_configuration.get_manual_topics(dds_topic("other_topic")).empty());
+    }
+
+    // Manual topic configured for the Monitor Service status topic
+    {
+        ddspipe::core::types::WildcardDdsFilterTopic user_topic;
+        user_topic.topic_name.set_value(fastdds::statistics::MONITOR_SERVICE_TOPIC);
+        user_topic.topic_qos.get_reference().forward_unregisters.set_value(false);
+
+        DdsRouterConfiguration configuration = echo_pair_configuration();
+        configuration.ddspipe_configuration.manual_topics.emplace_back(
+            utils::Heritable<ddspipe::core::types::WildcardDdsFilterTopic>::make_heritable(user_topic),
+            std::set<ddspipe::core::types::ParticipantId>());
+
+        InspectableDdsRouter router(configuration);
+
+        const auto manual_topics =
+                router.configuration().ddspipe_configuration.get_manual_topics(monitor_service_topic);
+        ASSERT_EQ(manual_topics.size(), 2u);
+        ASSERT_FALSE(manual_topics[0].first->topic_qos.get_reference().forward_unregisters);
+        ASSERT_TRUE(manual_topics[1].first->topic_qos.get_reference().forward_unregisters);
+
+        ASSERT_EQ(configuration.ddspipe_configuration.manual_topics.size(), 1u);
+    }
+
+    // Specs Topic QoS configured
+    {
+        ddspipe::core::types::TopicQoS specs_qos;
+        specs_qos.history_depth.set_value(42);
+        specs_qos.endpoint_profile_name.set_value("specs_profile");
+        ddspipe::core::types::TopicQoS::default_topic_qos.set_value(specs_qos);
+
+        InspectableDdsRouter router(echo_pair_configuration());
+
+        // Do not leak the Specs Topic QoS to other tests
+        ddspipe::core::types::TopicQoS::default_topic_qos.unset();
+
+        const auto manual_topics =
+                router.configuration().ddspipe_configuration.get_manual_topics(monitor_service_topic);
+        ASSERT_EQ(manual_topics.size(), 1u);
+
+        const auto& qos = manual_topics[0].first->topic_qos.get_reference();
+        ASSERT_TRUE(qos.forward_unregisters.is_set());
+        ASSERT_FALSE(qos.history_depth.is_set());
+        ASSERT_FALSE(qos.endpoint_profile_name.is_set());
+    }
 }
 
 int main(

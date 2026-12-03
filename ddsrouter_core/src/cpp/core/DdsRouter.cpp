@@ -17,6 +17,10 @@
  *
  */
 
+#include <set>
+
+#include <fastdds/statistics/topic_names.hpp>
+
 #include <cpp_utils/Log.hpp>
 #include <cpp_utils/exception/ConfigurationException.hpp>
 #include <cpp_utils/exception/InitializationException.hpp>
@@ -25,6 +29,7 @@
 #include <ddspipe_core/dynamic/AllowedTopicList.hpp>
 #include <ddspipe_core/efficiency/payload/FastPayloadPool.hpp>
 #include <ddspipe_core/types/dds/TopicQoS.hpp>
+#include <ddspipe_core/types/topic/filter/WildcardDdsFilterTopic.hpp>
 
 #include <ddsrouter_core/configuration/DdsRouterConfiguration.hpp>
 #include <ddsrouter_core/core/DdsRouter.hpp>
@@ -54,6 +59,9 @@ DdsRouter::DdsRouter(
 
     // Load Participants
     init_participants_();
+
+    // Add the manual topics configured by default (in the DDS Router copy of the configuration)
+    add_default_manual_topics_();
 
     // Initialize the DdsPipe
     ddspipe_ = std::unique_ptr<ddspipe::core::DdsPipe>(new ddspipe::core::DdsPipe(
@@ -104,6 +112,27 @@ void DdsRouter::init_participants_()
                           << "Participant ids must be unique. The id " << new_participant->id() << " is duplicated.");
         }
     }
+}
+
+void DdsRouter::add_default_manual_topics_()
+{
+    // Fast DDS Monitor Service status topic: forward unregister messages, as its writers unregister (and dispose)
+    // the instances of the entities that no longer exist
+    ddspipe::core::types::WildcardDdsFilterTopic monitor_service_topic;
+    monitor_service_topic.topic_name.set_value(fastdds::statistics::MONITOR_SERVICE_TOPIC);
+
+    // Only forward-unregisters is set, so the rest of the Topic QoS of the topic are configured as in any other one.
+    // NOTE: the default constructor of TopicQoS sets the Specs Topic QoS, which would override the Participant
+    // Topic QoS if they were left in a manual topic.
+    ddspipe::core::types::TopicQoS& qos = monitor_service_topic.topic_qos.get_reference();
+    qos.set_default_qos();
+    qos.endpoint_profile_name.unset();
+    qos.forward_unregisters.set_value(true);
+
+    // Added last, so the manual topics in the configuration take precedence (the first one setting a QoS wins)
+    configuration_.ddspipe_configuration.manual_topics.emplace_back(
+        utils::Heritable<ddspipe::core::types::WildcardDdsFilterTopic>::make_heritable(monitor_service_topic),
+        std::set<ddspipe::core::types::ParticipantId>());
 }
 
 utils::ReturnCode DdsRouter::reload_configuration(

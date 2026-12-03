@@ -28,6 +28,7 @@ set(TEST_LIST
         pair_implementation_with_topic
         all_implementations
         duplicated_ids_negative
+        default_monitor_service_topic_forward_unregisters
     )
 
 set(TEST_NEEDED_SOURCES

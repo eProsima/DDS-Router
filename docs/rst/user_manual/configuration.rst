@@ -295,6 +295,13 @@ For more information on topics, please read the `Fast DDS Topic <https://fast-dd
         - XML profile name
         - :ref:`user_manual_participants_xml_topic_profiles`
 
+    *   - Forward Unregisters
+        - ``forward-unregisters``
+        - *bool*
+        - ``false``
+        - ``true`` / ``false``
+        - :ref:`user_manual_configuration_forward_unregisters`
+
 .. warning::
 
     Manually configuring ``TRANSIENT_LOCAL`` durability may lead to incompatibility issues when the discovered reliability is ``BEST_EFFORT``.
@@ -338,6 +345,28 @@ The ``downsampling`` tag reduces the sampling rate of the received data by only 
 When the ``max-rx-rate`` tag is also set, downsampling only applies to messages that have passed the ``max-rx-rate`` filter.
 It only accepts positive integers.
 By default it is set to ``1``; it accepts every message.
+
+.. _user_manual_configuration_forward_unregisters:
+
+Forward Unregisters
+^^^^^^^^^^^^^^^^^^^
+
+By default, the |ddsrouter| forwards the dispose messages of keyed topics, but not their unregister messages.
+An unregistration is not forwarded, and a dispose plus unregistration (e.g. the unregistration of an instance by a DataWriter with ``autodispose_unregistered_instances`` enabled) is forwarded as a dispose.
+This includes the unregistrations notified when the writers of an instance are removed or lose their liveliness.
+Thus, the |ddsrouter| keeps the samples of the instances whose original writers are gone (according to the :ref:`history depth <user_manual_configuration_history_depth>`), so they are still delivered to late joiners.
+
+The ``forward-unregisters`` tag set to ``true`` makes the |ddsrouter| forward the unregister messages too.
+When configured for a participant (in its :ref:`QoS <user_manual_configuration_participant_topic_qos>`, or in the ``participants`` of a :ref:`Manual Topic <user_manual_configuration_manual_topics>`), it applies to the messages that the |ddsrouter| sends through that participant.
+The Fast DDS Monitor Service status topic (``_fastdds_monitor_service_status``) forwards unregister messages by default, so the instances of the entities that no longer exist are removed downstream.
+This default acts as a :ref:`Manual Topic <user_manual_configuration_manual_topics>` added after the configured ones: it can be overridden by setting ``forward-unregisters`` for this topic under ``topics``, but not in the :ref:`Participant <user_manual_configuration_participant_topic_qos>` or :ref:`Specs <user_manual_configuration_specs_topic_qos>` Topic QoS.
+
+.. code-block:: yaml
+
+    topics:
+      - name: "rt/robot/status"
+        qos:
+          forward-unregisters: true
 
 .. _user_manual_configuration_manual_topics:
 
@@ -1256,6 +1285,7 @@ A complete example of all the configurations described on this page can be found
         qos:
           max-tx-rate: 15
           downsampling: 2
+          forward-unregisters: true
         participants:
           - Participant0
           - Participant1
