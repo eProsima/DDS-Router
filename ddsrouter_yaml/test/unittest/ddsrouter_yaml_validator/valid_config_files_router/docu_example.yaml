@@ -75,6 +75,7 @@ topics:
     qos:
       max-tx-rate: 15
       downsampling: 2
+      forward-unregisters: true
     participants:
       - Participant0
       - Participant1

@@ -14,10 +14,13 @@
 
 #include <iostream>
 #include <map>
+#include <set>
+#include <string>
 
 #include <cpp_utils/testing/gtest_aux.hpp>
 #include <gtest/gtest.h>
 
+#include <ddspipe_core/types/topic/dds/DdsTopic.hpp>
 #include <ddspipe_participants/configuration/XmlParticipantConfiguration.hpp>
 #include <ddspipe_yaml/yaml_configuration_tags.hpp>
 #include <ddspipe_yaml/testing/generate_yaml.hpp>
@@ -469,6 +472,130 @@ TEST(YamlReaderConfigurationTest, discovery_trigger)
         }
 
     }
+}
+
+/**
+ * Test setting the forwarding of unregister messages as a Topic QoS.
+ *
+ * CASES:
+ * - forward-unregisters in the QoS of manual topics (with and without participants), and not set
+ * - forward-unregisters in the QoS of a participant
+ * - forward-unregisters in the specs QoS
+ */
+TEST(YamlReaderConfigurationTest, forward_unregisters)
+{
+    auto make_topic = [](const std::string& name, const std::string& type)
+            {
+                ddspipe::core::types::DdsTopic topic;
+                topic.m_topic_name = name;
+                topic.type_name = type;
+                return topic;
+            };
+
+    // Manual topics and participants
+    {
+        const char* yml_configuration =
+                R"(
+            version: v5.0
+            participants:
+              - name: "P1"
+                kind: "echo"
+              - name: "P2"
+                kind: "local"
+                domain: 0
+                qos:
+                  forward-unregisters: true
+            topics:
+              - name: "my_topic"
+                qos:
+                  forward-unregisters: true
+              - name: "fleet_*"
+                type: "FleetState"
+                qos:
+                  forward-unregisters: true
+                participants:
+                  - "P1"
+              - name: "other_topic"
+                qos:
+                  max-tx-rate: 10
+            )";
+        Yaml yml = YAML::Load(yml_configuration);
+
+        ddsrouter::core::DdsRouterConfiguration configuration_result =
+                ddsrouter::yaml::YamlReaderConfiguration::load_ddsrouter_configuration(yml);
+        const auto& ddspipe_configuration = configuration_result.ddspipe_configuration;
+
+        // Not set in the specs QoS
+        ASSERT_FALSE(configuration_result.advanced_options.topic_qos.forward_unregisters.is_set());
+
+        // Set for all participants
+        auto manual_topics = ddspipe_configuration.get_manual_topics(make_topic("my_topic", "MyType"));
+        ASSERT_EQ(manual_topics.size(), 1u);
+        ASSERT_TRUE(manual_topics[0].first->topic_qos.get_reference().forward_unregisters.is_set());
+        ASSERT_TRUE(manual_topics[0].first->topic_qos.get_reference().forward_unregisters);
+        ASSERT_TRUE(manual_topics[0].second.empty());
+
+        // Set for some participants
+        manual_topics = ddspipe_configuration.get_manual_topics(make_topic("fleet_1", "FleetState"));
+        ASSERT_EQ(manual_topics.size(), 1u);
+        ASSERT_TRUE(manual_topics[0].first->topic_qos.get_reference().forward_unregisters.is_set());
+        ASSERT_TRUE(manual_topics[0].first->topic_qos.get_reference().forward_unregisters);
+        ASSERT_EQ(manual_topics[0].second, std::set<ddspipe::core::types::ParticipantId>({"P1"}));
+
+        // Not set, so it does not overwrite the value configured elsewhere
+        manual_topics = ddspipe_configuration.get_manual_topics(make_topic("other_topic", "MyType"));
+        ASSERT_EQ(manual_topics.size(), 1u);
+        ASSERT_FALSE(manual_topics[0].first->topic_qos.get_reference().forward_unregisters.is_set());
+        ASSERT_FALSE(manual_topics[0].first->topic_qos.get_reference().forward_unregisters);
+
+        // No manual topic
+        ASSERT_TRUE(ddspipe_configuration.get_manual_topics(make_topic("fleet_1", "OtherType")).empty());
+
+        // Participants QoS
+        for (const auto& participant : configuration_result.participants_configurations)
+        {
+            const auto& topic_qos = participant.second->topic_qos;
+            if (participant.second->id == "P2")
+            {
+                ASSERT_TRUE(topic_qos.forward_unregisters.is_set());
+                ASSERT_TRUE(topic_qos.forward_unregisters);
+            }
+            else
+            {
+                ASSERT_FALSE(topic_qos.forward_unregisters.is_set());
+                ASSERT_FALSE(topic_qos.forward_unregisters);
+            }
+        }
+    }
+
+    // Specs QoS
+    for (bool test_case : {true, false})
+    {
+        const char* yml_configuration =
+                R"(
+            version: v5.0
+            participants:
+              - name: "P1"
+                kind: "echo"
+              - name: "P2"
+                kind: "echo"
+            )";
+        Yaml yml = YAML::Load(yml_configuration);
+        yml[ddspipe::yaml::SPECS_TAG][ddspipe::yaml::SPECS_QOS_TAG][ddspipe::yaml::QOS_FORWARD_UNREGISTERS_TAG] =
+                test_case;
+
+        ddsrouter::core::DdsRouterConfiguration configuration_result =
+                ddsrouter::yaml::YamlReaderConfiguration::load_ddsrouter_configuration(yml);
+
+        ASSERT_TRUE(configuration_result.advanced_options.topic_qos.forward_unregisters.is_set());
+        ASSERT_EQ(configuration_result.advanced_options.topic_qos.forward_unregisters, test_case);
+
+        // The specs QoS are the default of every Topic QoS created from now on
+        ASSERT_EQ(ddspipe::core::types::TopicQoS().forward_unregisters, test_case);
+    }
+
+    // Do not leak the specs QoS to other tests
+    ddspipe::core::types::TopicQoS::default_topic_qos.unset();
 }
 
 /**
