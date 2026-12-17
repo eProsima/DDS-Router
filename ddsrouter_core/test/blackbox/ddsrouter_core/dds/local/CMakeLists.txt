@@ -37,9 +37,9 @@ set(TEST_LIST
     end_to_end_local_communication_high_size
     end_to_end_local_communication_high_throughput
     end_to_end_local_communication_transient_local
-    end_to_end_local_communication_transient_local_disable_dynamic_discovery,
-    end_to_end_local_communication_original_writer_forwarding_unset,
-    end_to_end_local_communication_original_writer_forwarding_populated,
+    end_to_end_local_communication_transient_local_disable_dynamic_discovery
+    end_to_end_local_communication_original_writer_forwarding_unset
+    end_to_end_local_communication_original_writer_forwarding_populated
     end_to_end_local_communication_original_writer_forwarding_unknown)
 
 set(TEST_NEEDED_SOURCES
