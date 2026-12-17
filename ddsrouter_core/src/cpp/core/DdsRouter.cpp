@@ -53,8 +53,8 @@ DdsRouter::DdsRouter(
     if (!configuration_.is_valid(error_msg))
     {
         throw utils::ConfigurationException(
-                  utils::Formatter() <<
-                      "Configuration for DDS Router is invalid: " << error_msg);
+                  utils::Formatter()
+                      << "Configuration for DDS Router is invalid: " << error_msg);
     }
 
     // Load Participants
@@ -96,8 +96,8 @@ void DdsRouter::init_participants_()
         }
 
         EPROSIMA_LOG_INFO(DDSROUTER, "Participant created with id: " << new_participant->id()
-                                                                     << " and kind " << participant_config.first <<
-                ".");
+                                                                     << " and kind " << participant_config.first
+                                                                     << ".");
 
         // Add this participant to the database. If it is repeated it will cause an exception
         try
@@ -138,8 +138,8 @@ utils::ReturnCode DdsRouter::reload_configuration(
     if (!new_configuration.is_valid(error_msg))
     {
         throw utils::ConfigurationException(
-                  utils::Formatter() <<
-                      "Configuration for Reload DDS Router is invalid: " << error_msg);
+                  utils::Formatter()
+                      << "Configuration for Reload DDS Router is invalid: " << error_msg);
     }
 
     // Reload the DdsPipe configuration, since it is the only reconfigurable attribute.
