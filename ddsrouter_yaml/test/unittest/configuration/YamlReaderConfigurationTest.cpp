@@ -568,6 +568,16 @@ TEST(YamlReaderConfigurationTest, forward_unregisters)
         }
     }
 
+    // Do not leak the specs QoS to other tests, even if an assertion fails (an ASSERT returns from the test)
+    struct SpecsQoSReset
+    {
+        ~SpecsQoSReset()
+        {
+            ddspipe::core::types::TopicQoS::default_topic_qos.unset();
+        }
+
+    } specs_qos_reset;
+
     // Specs QoS
     for (bool test_case : {true, false})
     {
@@ -593,9 +603,6 @@ TEST(YamlReaderConfigurationTest, forward_unregisters)
         // The specs QoS are the default of every Topic QoS created from now on
         ASSERT_EQ(ddspipe::core::types::TopicQoS().forward_unregisters, test_case);
     }
-
-    // Do not leak the specs QoS to other tests
-    ddspipe::core::types::TopicQoS::default_topic_qos.unset();
 }
 
 /**

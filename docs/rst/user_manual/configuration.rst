@@ -363,6 +363,10 @@ It is only advisable in topics whose instances are each published by a single Da
 The Fast DDS Monitor Service status topic (``_fastdds_monitor_service_status``) forwards unregister messages by default, so the instances of the entities that no longer exist are removed downstream.
 This is safe because each of its instances is published only by the DataWriter of the participant that owns the entity.
 
+.. note::
+
+    The forwarding of unregister messages in the Fast DDS Monitor Service status topic can only be disabled with a :ref:`Manual Topic <user_manual_configuration_manual_topics>` matching ``_fastdds_monitor_service_status``.
+
 .. _user_manual_configuration_manual_topics:
 
 Manual Topics
