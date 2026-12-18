@@ -34,6 +34,7 @@ set(TEST_LIST
         number_of_threads
         remove_unused_entities
         discovery_trigger
+        forward_unregisters
         valid_routes
         invalid_routes
         history_depth

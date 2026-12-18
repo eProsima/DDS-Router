@@ -15,8 +15,10 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <iostream>
 #include <condition_variable>
+#include <mutex>
 
 #include <fastdds/dds/common/InstanceHandle.hpp>
 #include <fastdds/dds/core/detail/DDSReturnCode.hpp>
@@ -58,18 +60,20 @@ constexpr const char* TOPIC_NAME = "DDS-Router-Test";
  * Class used to group into a single working unit a Publisher with a DataWriter and a TypeSupport member corresponding
  * to the HelloWorld datatype
  */
-template <class MsgStruct>
+template<class MsgStruct>
 class TestPublisher
 {
 public:
 
     TestPublisher(
-            bool keyed = false)
+            bool keyed = false,
+            bool autodispose_unregistered_instances = true)
         : participant_(nullptr)
         , publisher_(nullptr)
         , topic_(nullptr)
         , writer_(nullptr)
         , keyed_(keyed)
+        , autodispose_unregistered_instances_(autodispose_unregistered_instances)
     {
     }
 
@@ -133,6 +137,8 @@ public:
         wqos.endpoint().history_memory_policy =
                 eprosima::fastdds::rtps::MemoryManagementPolicy_t::PREALLOCATED_WITH_REALLOC_MEMORY_MODE;
         wqos.history().kind = eprosima::fastdds::dds::HistoryQosPolicyKind::KEEP_ALL_HISTORY_QOS;
+        // When true, unregistering an instance also disposes it
+        wqos.writer_data_lifecycle().autodispose_unregistered_instances = autodispose_unregistered_instances_;
         writer_ = publisher_->create_datawriter(topic_, wqos, &listener_);
 
         if (writer_ == nullptr)
@@ -166,6 +172,10 @@ public:
     eprosima::fastdds::dds::ReturnCode_t dispose_key(
             MsgStruct msg);
 
+    //! Unregister instance
+    eprosima::fastdds::dds::ReturnCode_t unregister_key(
+            MsgStruct msg);
+
     void wait_discovery(
             uint32_t n_subscribers = 1)
     {
@@ -190,6 +200,8 @@ private:
     eprosima::fastdds::dds::DataWriter* writer_;
 
     bool keyed_;
+
+    bool autodispose_unregistered_instances_;
 
     class PubListener : public eprosima::fastdds::dds::DataWriterListener
     {
@@ -242,7 +254,7 @@ private:
     listener_;
 };
 
-template <>
+template<>
 eprosima::fastdds::dds::ReturnCode_t TestPublisher<HelloWorldKeyed>::publish(
         HelloWorldKeyed msg)
 {
@@ -252,7 +264,7 @@ eprosima::fastdds::dds::ReturnCode_t TestPublisher<HelloWorldKeyed>::publish(
     return writer_->write(&hello_);
 }
 
-template <>
+template<>
 eprosima::fastdds::dds::ReturnCode_t TestPublisher<HelloWorldKeyed>::dispose_key(
         HelloWorldKeyed msg)
 {
@@ -260,11 +272,19 @@ eprosima::fastdds::dds::ReturnCode_t TestPublisher<HelloWorldKeyed>::dispose_key
     return writer_->dispose(&hello_, eprosima::fastdds::dds::HANDLE_NIL);
 }
 
+template<>
+eprosima::fastdds::dds::ReturnCode_t TestPublisher<HelloWorldKeyed>::unregister_key(
+        HelloWorldKeyed msg)
+{
+    hello_.id(msg.id());
+    return writer_->unregister_instance(&hello_, eprosima::fastdds::dds::HANDLE_NIL);
+}
+
 /**
  * Class used to group into a single working unit a Subscriber with a DataReader, its listener, and a TypeSupport member
  * corresponding to the HelloWorld datatype
  */
-template <class MsgStruct>
+template<class MsgStruct>
 class TestSubscriber
 {
 public:
@@ -372,6 +392,33 @@ public:
         return listener_.n_key_disposed;
     }
 
+    uint32_t n_unregistered() const
+    {
+        return listener_.n_key_unregistered;
+    }
+
+    //! Number of samples without data received (i.e. disposes and unregistrations)
+    uint32_t n_samples_without_data() const
+    {
+        return listener_.n_samples_without_data;
+    }
+
+    //! Wait until the sample with the given index (or a later one) is received
+    bool wait_sample(
+            uint32_t index,
+            std::chrono::milliseconds timeout)
+    {
+        return listener_.wait_sample(index, timeout);
+    }
+
+    //! Wait until the given number of samples without data (i.e. disposes and unregistrations) are received
+    bool wait_samples_without_data(
+            uint32_t n_samples,
+            std::chrono::milliseconds timeout)
+    {
+        return listener_.wait_samples_without_data(n_samples, timeout);
+    }
+
     eprosima::fastdds::rtps::GUID_t original_writer_guid()
     {
         std::lock_guard<std::mutex> lock(listener_.original_writer_guid_mtx);
@@ -413,6 +460,9 @@ private:
             msg_should_receive = msg_should_receive_arg;
             samples_received = samples_received_arg;
             n_key_disposed = 0;
+            n_key_unregistered = 0;
+            n_samples_without_data = 0;
+            last_index_received = 0;
         }
 
         void wait_discovery(
@@ -428,6 +478,28 @@ private:
             }
         }
 
+        bool wait_sample(
+                uint32_t index,
+                std::chrono::milliseconds timeout)
+        {
+            std::unique_lock<std::mutex> lock(data_mtx);
+            return data_cv.wait_for(lock, timeout, [this, index]
+                           {
+                               return last_index_received >= index;
+                           });
+        }
+
+        bool wait_samples_without_data(
+                uint32_t n_samples,
+                std::chrono::milliseconds timeout)
+        {
+            std::unique_lock<std::mutex> lock(data_mtx);
+            return data_cv.wait_for(lock, timeout, [this, n_samples]
+                           {
+                               return n_samples_without_data >= n_samples;
+                           });
+        }
+
         //! Callback executed when a new sample is received
         void on_data_available(
                 eprosima::fastdds::dds::DataReader* reader) override
@@ -435,17 +507,35 @@ private:
             eprosima::fastdds::dds::SampleInfo info;
             while (reader->take_next_sample(&msg_received, &info) == eprosima::fastdds::dds::RETCODE_OK)
             {
-                if (info.instance_state == eprosima::fastdds::dds::ALIVE_INSTANCE_STATE)
                 {
-                    if (msg_received.message() == msg_should_receive->message())
+                    std::lock_guard<std::mutex> lock(data_mtx);
+                    if (info.valid_data)
                     {
-                        (*samples_received)++;
+                        if (msg_received.message() == msg_should_receive->message())
+                        {
+                            (*samples_received)++;
+                        }
+                        last_index_received = msg_received.index();
+                    }
+                    else
+                    {
+                        n_samples_without_data++;
+
+                        // NOTE: the SampleInfo does not expose the kind of the sample, so it is classified by the
+                        // state of the instance when it is taken: as a dispose if the instance is disposed, and as an
+                        // unregistration if the instance has no writers. Thus, the classification may be wrong if a
+                        // later sample changes the instance state before it is taken.
+                        if (info.instance_state == eprosima::fastdds::dds::NOT_ALIVE_DISPOSED_INSTANCE_STATE)
+                        {
+                            n_key_disposed++;
+                        }
+                        else if (info.instance_state == eprosima::fastdds::dds::NOT_ALIVE_NO_WRITERS_INSTANCE_STATE)
+                        {
+                            n_key_unregistered++;
+                        }
                     }
                 }
-                else if (info.instance_state == eprosima::fastdds::dds::NOT_ALIVE_DISPOSED_INSTANCE_STATE)
-                {
-                    n_key_disposed++;
-                }
+                data_cv.notify_all();
 
                 {
                     std::lock_guard<std::mutex> lock(original_writer_guid_mtx);
@@ -479,6 +569,19 @@ private:
         std::mutex original_writer_guid_mtx;
 
         std::atomic<std::uint32_t> n_key_disposed;
+
+        std::atomic<std::uint32_t> n_key_unregistered;
+
+        std::atomic<std::uint32_t> n_samples_without_data;
+
+        //! Index of the last sample with data received
+        std::atomic<std::uint32_t> last_index_received;
+
+        //! Protects the reception of samples, so the waiters see the counters of each sample updated together
+        std::mutex data_mtx;
+
+        //! Waits to receive samples
+        std::condition_variable data_cv;
 
         //! Reference to the sample sent by the publisher
         MsgStruct* msg_should_receive;

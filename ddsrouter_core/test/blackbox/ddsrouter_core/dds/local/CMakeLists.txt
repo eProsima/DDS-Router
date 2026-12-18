@@ -37,9 +37,9 @@ set(TEST_LIST
     end_to_end_local_communication_high_size
     end_to_end_local_communication_high_throughput
     end_to_end_local_communication_transient_local
-    end_to_end_local_communication_transient_local_disable_dynamic_discovery,
-    end_to_end_local_communication_original_writer_forwarding_unset,
-    end_to_end_local_communication_original_writer_forwarding_populated,
+    end_to_end_local_communication_transient_local_disable_dynamic_discovery
+    end_to_end_local_communication_original_writer_forwarding_unset
+    end_to_end_local_communication_original_writer_forwarding_populated
     end_to_end_local_communication_original_writer_forwarding_unknown)
 
 set(TEST_NEEDED_SOURCES
@@ -81,6 +81,40 @@ set(TEST_NEEDED_SOURCES
 
 set(TEST_EXTRA_HEADERS
     ${PROJECT_SOURCE_DIR}/test/blackbox/ddsrouter_core/dds/types/HelloWorldKeyed,
+    ${PROJECT_SOURCE_DIR}/test/blackbox/ddsrouter_core/dds/types)
+
+add_blackbox_executable(
+    "${TEST_NAME}"
+    "${TEST_SOURCES}"
+    "${TEST_LIST}"
+    "${TEST_NEEDED_SOURCES}"
+    "${TEST_EXTRA_HEADERS}")
+
+######################################
+# DDS Test local Forward Unregisters #
+######################################
+
+set(TEST_NAME
+    DDSTestLocalForwardUnregisters)
+
+set(TEST_SOURCES
+    DDSTestLocalForwardUnregisters.cpp
+    ${PROJECT_SOURCE_DIR}/test/blackbox/ddsrouter_core/dds/types/HelloWorld/HelloWorldPubSubTypes.cxx
+    ${PROJECT_SOURCE_DIR}/test/blackbox/ddsrouter_core/dds/types/HelloWorld/HelloWorldCdrAux.ipp
+    ${PROJECT_SOURCE_DIR}/test/blackbox/ddsrouter_core/dds/types/HelloWorld/HelloWorldTypeObjectSupport.cxx
+    ${PROJECT_SOURCE_DIR}/test/blackbox/ddsrouter_core/dds/types/HelloWorldKeyed/HelloWorldKeyedPubSubTypes.cxx
+    ${PROJECT_SOURCE_DIR}/test/blackbox/ddsrouter_core/dds/types/HelloWorldKeyed/HelloWorldKeyedCdrAux.ipp
+    ${PROJECT_SOURCE_DIR}/test/blackbox/ddsrouter_core/dds/types/HelloWorldKeyed/HelloWorldKeyedTypeObjectSupport.cxx)
+
+set(TEST_LIST
+    unregister_not_forwarded_by_default
+    dispose_unregister_forwarded_as_dispose_by_default
+    unregister_forwarded_with_manual_topic)
+
+set(TEST_NEEDED_SOURCES
+    )
+
+set(TEST_EXTRA_HEADERS
     ${PROJECT_SOURCE_DIR}/test/blackbox/ddsrouter_core/dds/types)
 
 add_blackbox_executable(

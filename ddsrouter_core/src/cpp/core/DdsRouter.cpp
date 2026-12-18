@@ -17,6 +17,10 @@
  *
  */
 
+#include <set>
+
+#include <fastdds/statistics/topic_names.hpp>
+
 #include <cpp_utils/Log.hpp>
 #include <cpp_utils/exception/ConfigurationException.hpp>
 #include <cpp_utils/exception/InitializationException.hpp>
@@ -25,6 +29,7 @@
 #include <ddspipe_core/dynamic/AllowedTopicList.hpp>
 #include <ddspipe_core/efficiency/payload/FastPayloadPool.hpp>
 #include <ddspipe_core/types/dds/TopicQoS.hpp>
+#include <ddspipe_core/types/topic/filter/WildcardDdsFilterTopic.hpp>
 
 #include <ddsrouter_core/configuration/DdsRouterConfiguration.hpp>
 #include <ddsrouter_core/core/DdsRouter.hpp>
@@ -48,12 +53,15 @@ DdsRouter::DdsRouter(
     if (!configuration_.is_valid(error_msg))
     {
         throw utils::ConfigurationException(
-                  utils::Formatter() <<
-                      "Configuration for DDS Router is invalid: " << error_msg);
+                  utils::Formatter()
+                      << "Configuration for DDS Router is invalid: " << error_msg);
     }
 
     // Load Participants
     init_participants_();
+
+    // Add the manual topics configured by default (in the DDS Router copy of the configuration)
+    add_default_manual_topics_();
 
     // Initialize the DdsPipe
     ddspipe_ = std::unique_ptr<ddspipe::core::DdsPipe>(new ddspipe::core::DdsPipe(
@@ -88,8 +96,8 @@ void DdsRouter::init_participants_()
         }
 
         EPROSIMA_LOG_INFO(DDSROUTER, "Participant created with id: " << new_participant->id()
-                                                                     << " and kind " << participant_config.first <<
-                ".");
+                                                                     << " and kind " << participant_config.first
+                                                                     << ".");
 
         // Add this participant to the database. If it is repeated it will cause an exception
         try
@@ -106,6 +114,22 @@ void DdsRouter::init_participants_()
     }
 }
 
+void DdsRouter::add_default_manual_topics_()
+{
+    // Fast DDS Monitor Service status topic: forward unregister messages, as its writers unregister (and dispose)
+    // the instances of the entities that no longer exist
+    ddspipe::core::types::WildcardDdsFilterTopic monitor_service_topic;
+    monitor_service_topic.topic_name.set_value(fastdds::statistics::MONITOR_SERVICE_TOPIC);
+    ddspipe::core::types::TopicQoS& qos = monitor_service_topic.topic_qos.get_reference();
+    qos.set_default_qos();
+    qos.forward_unregisters.set_value(true);
+
+    // Added last, so the manual topics in the configuration take precedence
+    configuration_.ddspipe_configuration.manual_topics.emplace_back(
+        utils::Heritable<ddspipe::core::types::WildcardDdsFilterTopic>::make_heritable(monitor_service_topic),
+        std::set<ddspipe::core::types::ParticipantId>());
+}
+
 utils::ReturnCode DdsRouter::reload_configuration(
         const DdsRouterConfiguration& new_configuration)
 {
@@ -114,8 +138,8 @@ utils::ReturnCode DdsRouter::reload_configuration(
     if (!new_configuration.is_valid(error_msg))
     {
         throw utils::ConfigurationException(
-                  utils::Formatter() <<
-                      "Configuration for Reload DDS Router is invalid: " << error_msg);
+                  utils::Formatter()
+                      << "Configuration for Reload DDS Router is invalid: " << error_msg);
     }
 
     // Reload the DdsPipe configuration, since it is the only reconfigurable attribute.

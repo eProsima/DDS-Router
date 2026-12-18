@@ -163,6 +163,9 @@
                 },
                 "endpoint-profile-name":{
                     "type":"string"
+                },
+                "forward-unregisters":{
+                    "type":"boolean"
                 }
             },
             "title": "QOS"

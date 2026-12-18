@@ -111,6 +111,13 @@ protected:
      */
     void init_participants_();
 
+    /**
+     * @brief Add the manual topics that the DDS Router configures by default
+     *
+     * They are added after the manual topics in the configuration, so the latter take precedence.
+     */
+    void add_default_manual_topics_();
+
 
     DdsRouterConfiguration configuration_;
 
